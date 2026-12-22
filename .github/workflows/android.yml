@@ -1,26 +1,34 @@
-name: Android CI
-
+name: Build Android APK
 on:
-  push:
-    branches: [ "main" ]
-  pull_request:
-    branches: [ "main" ]
-
+  workflow_dispatch:
 jobs:
   build:
-
     runs-on: ubuntu-latest
-
     steps:
-    - uses: actions/checkout@v4
-    - name: set up JDK 11
-      uses: actions/setup-java@v4
-      with:
-        java-version: '11'
-        distribution: 'temurin'
-        cache: gradle
-
-    - name: Grant execute permission for gradlew
-      run: chmod +x gradlew
-    - name: Build with Gradle
-      run: ./gradlew build
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 17 }
+      - name: Accept Android licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - name: Unpack bundle
+        run: |
+          unzip -o bundle.zip
+          rm -f alertEngine.ts geo.ts maxspeed.ts overpass.ts roadMatcher.ts alerts.ts settings.ts tracker.ts DriveScreen.tsx SettingsScreen.tsx theme.ts
+      - name: Generate icons and sounds
+        run: python3 scripts/gen_assets.py
+      - name: Check project files
+        run: |
+          ls -R src assets | head -80
+          for f in core/limits.ts core/odometer.ts services/storage.ts ui/LimitEditor.tsx i18n.ts; do
+            test -f "src/$f" || { echo "MISSING: $f"; exit 1; }
+          done
+          test -f assets/sounds/horn.wav || { echo "MISSING: horn.wav"; exit 1; }
+      - run: npm install
+      - run: npx expo prebuild --platform android --no-install
+      - run: cd android && ./gradlew assembleRelease --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: speedguard-apk
+          path: android/app/build/outputs/apk/release/*.apk
